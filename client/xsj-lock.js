@@ -7,7 +7,9 @@
  *       domains: ['myphone.pages.dev'],           // 可选：只允许在这些域名上解锁
  *       payload: true,                            // 可选：解锁后从后端加载受保护的核心脚本
  *       theme: { bg:'#fbfaf8', ink:'#2e2a33', accent:'#c94a5a', radius:18 },
- *       contact: 'QQ 群 123456 领取激活码'          // 可选：锁屏底部的提示
+ *       contact: 'QQ 群 123456 领取激活码',         // 可选：锁屏底部的提示
+ *       integrity: ['app.js', 'wx.js'],           // 防二改：这些文件（加上 xsj-lock.js 本身）被改过就解不开
+ *       watermark: true                           // 防二贩：屏幕上铺一层很淡的买家水印（备注 · 码尾号 · 设备号）
  *     };
  *   </script>
  *   <script src="xsj-lock.js"></script>
@@ -20,6 +22,7 @@
   var KEY = 'xsjlock:' + (C.name || location.host);
   var resolveReady, readyP = new Promise(function (r) { resolveReady = r; });
   var api = (C.api || '').replace(/\/$/, '');
+  var SELF = (document.currentScript && document.currentScript.src) || '';
 
   // ---------- 设备编号：同时存 localStorage / cookie / IndexedDB，清掉一处还能找回 ----------
   function rid() { var a = new Uint8Array(12); crypto.getRandomValues(a); return 'D' + Array.from(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
@@ -59,6 +62,28 @@
     return C.domains.some(function (d) { return h === d || h.endsWith('.' + d); });
   }
 
+  // ---------- 防二改：计算文件指纹 ----------
+  var HASH = null;
+  function hex(buf) { return Array.from(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  function hashUrl(u) {
+    return fetch(u, { cache: 'no-store' }).then(function (r) { return r.arrayBuffer(); })
+      .then(function (b) { return crypto.subtle.digest('SHA-256', b); }).then(hex).catch(function () { return 'missing'; });
+  }
+  function hashes() {
+    if (HASH) return Promise.resolve(HASH);
+    if (!C.integrity) return Promise.resolve(HASH = null);
+    var list = (Array.isArray(C.integrity) ? C.integrity : []).map(function (f) { return [f, f]; });
+    if (SELF) list.unshift(['xsj-lock.js', SELF]);
+    return Promise.all(list.map(function (x) { return hashUrl(x[1]); })).then(function (hs) {
+      HASH = {}; list.forEach(function (x, i) { HASH[x[0]] = hs[i]; }); return HASH;
+    });
+  }
+  // ---------- 防二传：盗版网址上报 ----------
+  function beacon(why) {
+    if (!api) return;
+    try { fetch(api + '/api/beacon', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ host: location.host, href: location.href, device: DEV, why: why }) }); } catch (e) {}
+  }
+
   // ---------- 网络 ----------
   function post(path, body) {
     return fetch(api + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -68,7 +93,8 @@
   var WHY = {
     invalid_code: '激活码不存在或已失效', used_on_other_device: '这个激活码已经在别的设备上用过了', code_expired: '激活码已过期',
     too_many: '尝试太频繁，请十分钟后再试', origin_not_allowed: '当前网址不是正版地址，无法解锁', revoked: '授权已被收回，请重新激活',
-    device: '设备信息变了，请重新激活', network: '网络连不上，请稍后再试', bad_request: '请输入激活码', expired: '授权过期，请重新激活'
+    device: '设备信息变了，请重新激活', network: '网络连不上，请稍后再试', bad_request: '请输入激活码', expired: '授权过期，请重新激活',
+    modified: '文件被修改过，只能使用作者发布的正版', frozen_sharing: '这个激活码被多台设备尝试使用，已被冻结，请联系作者'
   };
 
   // ---------- 锁屏界面 ----------
@@ -118,7 +144,8 @@
     var btn = root.querySelector('button'), code = root.querySelector('input').value;
     if (!domainOk()) { root.querySelector('.er').textContent = WHY.origin_not_allowed; return; }
     btn.disabled = true; btn.textContent = '验证中…';
-    post('/api/activate', { code: code, device: DEV }).then(function (r) {
+    hashes().then(function (h) { return post('/api/activate', { code: code, device: DEV, h: h }); }).then(function (r) {
+      if (r.why === 'origin_not_allowed') beacon('origin');
       btn.disabled = false; btn.textContent = '解 锁';
       if (r.ok) { setTok(r.token); unlocked(r); }
       else root.querySelector('.er').textContent = WHY[r.why] || ('无法解锁（' + r.why + '）');
@@ -128,22 +155,40 @@
   // ---------- 受保护脚本 ----------
   function loadPayload() {
     if (!C.payload) return Promise.resolve();
-    return fetch(api + '/api/payload', { headers: { 'x-lock-token': getTok() || '' } })
+    return hashes().then(function (h) { return fetch(api + '/api/payload', { headers: { 'x-lock-token': getTok() || '', 'x-lock-h': JSON.stringify(h) } }); })
       .then(function (r) { if (!r.ok) throw new Error('payload'); return r.text(); })
       .then(function (js) { var s = document.createElement('script'); s.textContent = js; document.body.appendChild(s); });
+  }
+
+  // ---------- 防二贩：买家水印（截图、录屏转卖都能追到是哪个码） ----------
+  function mark(text) {
+    if (!text) return;
+    var c = document.createElement('canvas'), d = window.devicePixelRatio || 1; c.width = 260 * d; c.height = 160 * d;
+    var g = c.getContext('2d'); g.scale(d, d); g.translate(130, 80); g.rotate(-0.4);
+    g.font = '12px ' + T.font; g.fillStyle = T.ink; g.textAlign = 'center'; g.fillText(text, 0, 0);
+    var url = c.toDataURL();
+    function put() {
+      var w = document.getElementById('xsjlock-wm');
+      if (!w) { w = document.createElement('div'); w.id = 'xsjlock-wm'; document.documentElement.appendChild(w); }
+      w.setAttribute('style', 'position:fixed;inset:0;pointer-events:none;z-index:2147483645;opacity:' + (C.watermarkOpacity || 0.05) + ';background:url(' + url + ') repeat;background-size:260px 160px;display:block');
+    }
+    put();
+    new MutationObserver(function () { var w = document.getElementById('xsjlock-wm'); if (!w || w.style.display === 'none' || +w.style.opacity < 0.02) put(); })
+      .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
   }
 
   var timer;
   function unlocked(r) {
     loadPayload().then(function () {
       hideLock(); window.XSJLock.info = { until: r.until || null, device: DEV }; resolveReady(window.XSJLock.info);
+      if (C.watermark) mark([r.note || '', r.mark ? '尾号 ' + r.mark : '', DEV.slice(1, 9).toUpperCase()].filter(Boolean).join(' · '));
     }).catch(function () { showLock('核心内容加载失败，请检查网络后重试', DEV); });
     clearInterval(timer);
     timer = setInterval(recheck, 6 * 3600e3); // 每 6 小时复查一次，吊销后会重新上锁
   }
   function recheck() {
     var t = getTok(); if (!t) return;
-    post('/api/verify', { token: t }).then(function (r) {
+    hashes().then(function (h) { return post('/api/verify', { token: t, h: h }); }).then(function (r) {
       if (r.ok) setTok(r.token);
       else if (r.why !== 'network') { setTok(null); location.reload(); }
     });
@@ -152,13 +197,14 @@
   function start() {
     deviceId().then(function (dev) {
       DEV = dev;
-      if (!domainOk()) { showLock(WHY.origin_not_allowed, dev); return; }
+      if (!domainOk()) { showLock(WHY.origin_not_allowed, dev); beacon('domain'); return; }
       if (!api) { showLock('未配置后端地址 XSJLOCK.api', dev); return; }
       var t = getTok();
       if (!t) { showLock('', dev); return; }
       showLock('正在验证…', dev);
-      post('/api/verify', { token: t }).then(function (r) {
+      hashes().then(function (h) { return post('/api/verify', { token: t, h: h }); }).then(function (r) {
         if (r.ok) { setTok(r.token); unlocked(r); }
+        else if (r.why === 'origin_not_allowed') { beacon('origin'); setTok(null); showLock(WHY[r.why], dev); }
         else if (r.why === 'network' && C.offlineGrace !== false) { unlocked({}); } // 断网时允许离线使用
         else { setTok(null); showLock(WHY[r.why] || '请重新激活', dev); }
       });
@@ -170,7 +216,7 @@
     logout: function () { setTok(null); location.reload(); },
     recheck: recheck,
     info: null,
-    version: '1.0.0'
+    version: '1.1.0'
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

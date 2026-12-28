@@ -11,6 +11,8 @@ id = "在这里填你的 KV id"
 ALLOWED_ORIGINS = "https://你的小手机.pages.dev"
 TOKEN_HOURS = "72"
 MAX_DEVICES = "1"
+SHARE_LIMIT = "3"        # 防二贩：被几台别的设备尝试后自动冻结
+# INTEGRITY = '{"xsj-lock.js":"…","app.js":"…"}'   # 防二改：也可以在后台里设置
 
 # 两个密钥用命令设置，不要写在这里：
 #   npx wrangler secret put SECRET      （随便一长串随机字符）

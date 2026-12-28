@@ -1,0 +1,17 @@
+name = "xsj-lock"
+main = "index.js"
+compatibility_date = "2024-11-01"
+
+# 先运行：npx wrangler kv namespace create LOCK  然后把返回的 id 填到下面
+[[kv_namespaces]]
+binding = "LOCK"
+id = "在这里填你的 KV id"
+
+[vars]
+ALLOWED_ORIGINS = "https://你的小手机.pages.dev"
+TOKEN_HOURS = "72"
+MAX_DEVICES = "1"
+
+# 两个密钥用命令设置，不要写在这里：
+#   npx wrangler secret put SECRET      （随便一长串随机字符）
+#   npx wrangler secret put ADMIN_KEY   （后台口令）

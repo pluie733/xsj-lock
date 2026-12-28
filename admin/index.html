@@ -28,6 +28,17 @@ table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;p
   <pre id="out" style="display:none"></pre>
 </div>
 <div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center"><b>盗版网址（防二传）</b><button class="ghost" id="loadSeen">刷新</button></div>
+  <div class="mut" style="font-size:12px;margin:4px 0 6px">别人把你的小手机拷到其他网址、或者改过文件之后打开，都会记在这里，可以当投诉证据。</div>
+  <table><thead><tr><th>网址</th><th>次数</th><th>最近</th><th>用过的码</th></tr></thead><tbody id="seen"></tbody></table>
+</div>
+<div class="card">
+  <b>文件指纹（防二改）</b>
+  <div class="mut" style="font-size:12px;margin:4px 0 6px">粘贴 tools/hash.mjs 生成的 JSON。保存之后，任何被改过的文件都解不开锁；留空再保存就关闭这个功能。每次更新小手机，都要重新生成并保存。</div>
+  <textarea id="integ" rows="4" style="width:100%;box-sizing:border-box;border:1px solid #ddd;border-radius:10px;padding:10px;font:12px ui-monospace,Menlo,monospace"></textarea>
+  <button id="saveInteg">保存指纹</button>
+</div>
+<div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center"><b>全部激活码</b><button class="ghost" id="load">刷新</button></div>
   <table><thead><tr><th>激活码</th><th>备注</th><th>设备</th><th>到期</th><th></th></tr></thead><tbody id="list"></tbody></table>
 </div>
@@ -41,11 +52,16 @@ $('gen').onclick=async()=>{const r=await call('/api/admin/codes',{n:+$('n').valu
   if(!r.ok)return alert('失败：'+r.why);$('out').style.display='block';$('out').textContent=r.codes.join('\n');load()};
 async function load(){if(!localStorage.xlApi)return;const r=await call('/api/admin/list');if(!r.ok){$('list').innerHTML='<tr><td colspan=5 class="off">'+r.why+'</td></tr>';return}
   r.list.sort((a,b)=>b.created-a.created);
-  $('list').innerHTML=r.list.map(x=>`<tr><td class="code ${x.revoked?'off':''}">${x.code}</td><td>${(x.note||'').replace(/</g,'&lt;')}</td><td class="mut">${x.devices.length?x.devices.map(d=>d.slice(1,9).toUpperCase()).join(' '):'未使用'}</td><td class="mut">${x.until?new Date(x.until).toLocaleDateString():(x.days?x.days+' 天':'永久')}</td>
+  $('list').innerHTML=r.list.map(x=>`<tr><td class="code ${x.revoked?'off':''}">${x.code}${x.autoRevoked?'<br><span class=off>疑似转卖，已自动冻结</span>':''}${(x.foreign||[]).length?'<br><span class=mut>外机尝试 '+x.foreign.length+' 次</span>':''}</td><td>${(x.note||'').replace(/</g,'&lt;')}</td><td class="mut">${x.devices.length?x.devices.map(d=>d.slice(1,9).toUpperCase()).join(' '):'未使用'}</td><td class="mut">${x.until?new Date(x.until).toLocaleDateString():(x.days?x.days+' 天':'永久')}</td>
   <td><button class="ghost" data-c="${x.code}" data-a="${x.revoked?'on':'off'}">${x.revoked?'恢复':'吊销'}</button> <button class="ghost" data-c="${x.code}" data-a="reset">换机</button></td></tr>`).join('')}
 $('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
   const body=a==='reset'?{code:b.dataset.c,revoke:false,reset:true}:{code:b.dataset.c,revoke:a==='off'};
   if(a==='reset'&&!confirm('清空这个码绑定的设备，让它能在新设备上重新激活？'))return;
   const r=await call('/api/admin/revoke',body);if(!r.ok)alert(r.why);load()};
 $('load').onclick=load;load();
+async function loadSeen(){if(!localStorage.xlApi)return;const r=await call('/api/admin/seen');if(!r.ok)return;
+  $('seen').innerHTML=r.list.length?r.list.map(x=>`<tr><td class="code">${(x.host||'').replace(/</g,'&lt;')}${x.why==='modified'?' <span class=off>改过</span>':''}</td><td>${x.n}</td><td class="mut">${new Date(x.last).toLocaleString()}</td><td class="code mut">${(x.codes||[]).join('<br>')||'—'}</td></tr>`).join(''):'<tr><td colspan=4 class="mut">暂时没有</td></tr>'}
+$('loadSeen').onclick=loadSeen;loadSeen();
+$('saveInteg').onclick=async()=>{let files=null;const v=$('integ').value.trim();if(v){try{files=JSON.parse(v)}catch(e){return alert('不是有效的 JSON')}}
+  const r=await call('/api/admin/integrity',{files});alert(r.ok?(files?'已开启防二改':'已关闭防二改'):'失败：'+r.why)};
 </script></body></html>

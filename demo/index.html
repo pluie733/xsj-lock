@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>接入示例</title>
+<!-- 1. 配置 -->
+<script>
+window.XSJLOCK = {
+  api: 'https://xsj-lock.你的名字.workers.dev',
+  name: '我的小手机',
+  domains: ['你的小手机.pages.dev'],
+  payload: false,
+  contact: '激活码请到 QQ 群领取'
+};
+</script>
+<!-- 2. 引入锁 -->
+<script src="../client/xsj-lock.js"></script>
+</head><body>
+<div id="app" style="font:16px -apple-system,sans-serif;padding:40px;text-align:center">小手机加载中…</div>
+<script>
+// 3. 解锁之后再启动你的 app
+XSJLock.ready().then(info => {
+  document.getElementById('app').textContent = '已解锁，欢迎回来' + (info.until ? '（有效期至 ' + new Date(info.until).toLocaleDateString() + '）' : '');
+});
+</script>
+</body></html>

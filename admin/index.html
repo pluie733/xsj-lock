@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>xsj-lock 后台</title>
+<style>
+body{margin:0;background:#f6f5f3;color:#2e2a33;font:14px/1.6 -apple-system,"PingFang SC",sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:20px;letter-spacing:.08em;margin:0 0 18px}
+.card{background:#fff;border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 2px 14px rgba(0,0,0,.05)}
+label{display:block;font-size:12px;color:#8d8794;margin:8px 0 4px}
+input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #ddd;border-radius:10px;font:inherit}
+.row{display:flex;gap:10px}.row>*{flex:1}
+button{padding:10px 16px;border:0;border-radius:10px;background:#2e2a33;color:#fff;font:inherit;margin-top:10px}
+button.ghost{background:#fff;color:#2e2a33;border:1px solid #ccc;margin:0;padding:4px 10px;font-size:12px}
+pre{background:#faf9f7;border-radius:10px;padding:10px;font:13px ui-monospace,Menlo,monospace;white-space:pre-wrap;user-select:all}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:7px 4px;border-bottom:1px solid #eee}
+.code{font-family:ui-monospace,Menlo,monospace}.off{color:#c94a5a}.mut{color:#8d8794}
+</style></head><body><main>
+<h1>小手机通用锁 · 后台</h1>
+<div class="card">
+  <label>后端地址</label><input id="api" placeholder="https://xsj-lock.你的名字.workers.dev">
+  <label>后台口令（ADMIN_KEY）</label><input id="key" type="password">
+  <button id="save">保存（只存在这台设备上）</button>
+</div>
+<div class="card">
+  <div class="row"><div><label>数量</label><input id="n" type="number" value="10" min="1" max="200"></div><div><label>有效天数（0 为永久，从首次激活算起）</label><input id="days" type="number" value="0"></div></div>
+  <label>备注</label><input id="note" placeholder="例：12 月内测">
+  <button id="gen">生成激活码</button>
+  <pre id="out" style="display:none"></pre>
+</div>
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center"><b>全部激活码</b><button class="ghost" id="load">刷新</button></div>
+  <table><thead><tr><th>激活码</th><th>备注</th><th>设备</th><th>到期</th><th></th></tr></thead><tbody id="list"></tbody></table>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+$('api').value=localStorage.xlApi||'';$('key').value=localStorage.xlKey||'';
+$('save').onclick=()=>{localStorage.xlApi=$('api').value.trim().replace(/\/$/,'');localStorage.xlKey=$('key').value;alert('已保存');load()};
+const call=(p,body)=>fetch(localStorage.xlApi+p,{method:body?'POST':'GET',headers:{'content-type':'application/json','x-admin':localStorage.xlKey||''},body:body?JSON.stringify(body):undefined}).then(r=>r.json());
+$('gen').onclick=async()=>{const r=await call('/api/admin/codes',{n:+$('n').value,days:+$('days').value,note:$('note').value});
+  if(!r.ok)return alert('失败：'+r.why);$('out').style.display='block';$('out').textContent=r.codes.join('\n');load()};
+async function load(){if(!localStorage.xlApi)return;const r=await call('/api/admin/list');if(!r.ok){$('list').innerHTML='<tr><td colspan=5 class="off">'+r.why+'</td></tr>';return}
+  r.list.sort((a,b)=>b.created-a.created);
+  $('list').innerHTML=r.list.map(x=>`<tr><td class="code ${x.revoked?'off':''}">${x.code}</td><td>${(x.note||'').replace(/</g,'&lt;')}</td><td class="mut">${x.devices.length?x.devices.map(d=>d.slice(1,9).toUpperCase()).join(' '):'未使用'}</td><td class="mut">${x.until?new Date(x.until).toLocaleDateString():(x.days?x.days+' 天':'永久')}</td>
+  <td><button class="ghost" data-c="${x.code}" data-a="${x.revoked?'on':'off'}">${x.revoked?'恢复':'吊销'}</button> <button class="ghost" data-c="${x.code}" data-a="reset">换机</button></td></tr>`).join('')}
+$('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+  const body=a==='reset'?{code:b.dataset.c,revoke:false,reset:true}:{code:b.dataset.c,revoke:a==='off'};
+  if(a==='reset'&&!confirm('清空这个码绑定的设备，让它能在新设备上重新激活？'))return;
+  const r=await call('/api/admin/revoke',body);if(!r.ok)alert(r.why);load()};
+$('load').onclick=load;load();
+</script></body></html>
